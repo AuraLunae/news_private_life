@@ -18,6 +18,9 @@ from common import DB, TEXT_MAX_CHARS
 _PAT = r"""["']main["']\s*:\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')""".replace("'", "''")
 
 
+BBC_COLS = ["link", "title", "published_date", "description", "content", "section"]
+
+
 def rx(col, g):
     return f"regexp_extract({col}, '{_PAT}', {g})"
 
@@ -75,9 +78,17 @@ def build_bbc(con, bbc_dir):
     files = glob.glob(f"{bbc_dir}/**/*.parquet", recursive=True)
     if not files:
         sys.exit(f"BBCのParquetが見つかりません: {bbc_dir}")
+    # 月ごとにスキーマが違う列（authors 等）があるため、必要な列だけ文字列で読み込む
     con.execute(
-        "CREATE OR REPLACE TABLE bbc_raw AS SELECT * FROM read_parquet(?, union_by_name=true)", [files]
+        "CREATE OR REPLACE TABLE bbc_raw (link VARCHAR, title VARCHAR, published_date VARCHAR, "
+        "description VARCHAR, content VARCHAR, section VARCHAR)"
     )
+    for f in sorted(files):
+        fe = f.replace("'", "''")
+        have = {r[0] for r in con.execute(f"DESCRIBE SELECT * FROM read_parquet('{fe}')").fetchall()}
+        sel = ", ".join(f'CAST("{c}" AS VARCHAR)' if c in have else "NULL" for c in BBC_COLS)
+        con.execute(f"INSERT INTO bbc_raw SELECT {sel} FROM read_parquet('{fe}')")
+    print(f"BBC: {len(files)} ファイル, {con.execute('SELECT count(*) FROM bbc_raw').fetchone()[0]:,} 行を読み込み")
     c = colset(con, "bbc_raw")
 
     def C(n):
@@ -96,12 +107,16 @@ def build_bbc(con, bbc_dir):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--nyt-csv", required=True, help="nyt-metadata.csv のパス")
+    ap.add_argument("--nyt-csv", default=None, help="nyt-metadata.csv のパス")
+    ap.add_argument("--skip-nyt", action="store_true", help="作成済みの nyt_std を再利用（NYTの再読込を省く）")
     ap.add_argument("--bbc-dir", default=None, help="BBCのParquetがあるフォルダ（省略時はHugging Faceから取得）")
     a = ap.parse_args()
 
     con = duckdb.connect(str(DB))
-    build_nyt(con, a.nyt_csv)
+    if not a.skip_nyt:
+        if not a.nyt_csv:
+            ap.error("--nyt-csv が必要です（作成済みなら --skip-nyt）")
+        build_nyt(con, a.nyt_csv)
     build_bbc(con, a.bbc_dir)
 
     con.execute(
