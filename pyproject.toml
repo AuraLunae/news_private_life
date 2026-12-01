@@ -1,0 +1,20 @@
+[project]
+name = "news-private-life"
+version = "0.1.0"
+description = "NYT/BBCにおける有名人の私生活ニュース割合の推定（層化抽出＋PPI）"
+requires-python = ">=3.10"
+dependencies = [
+    "duckdb",
+    "pandas",
+    "pyarrow",
+    "numpy",
+    "scipy",
+    "scikit-learn",
+    "matplotlib",
+    "httpx",
+    "tqdm",
+    "huggingface_hub",
+]
+
+[tool.uv]
+package = false
